@@ -1,0 +1,140 @@
+                                                                                           
+● File 4: macropad.overlay — the wiring blueprint                                                        
+                                                                                           
+  This is the most important file. It's a devicetree overlay — it describes your physical hardware to the
+   firmware. We'll build it section by section.                                                          
+                                                                                                         
+  But first, you need to understand the pin naming. Look at your board image again. Those silkscreen     
+  labels like 006, 022, etc. are raw nRF52840 GPIO numbers. But in ZMK, you don't use those directly —
+  you use Pro Micro pin numbers because your board is Pro Micro compatible.                              
+                                                                                           
+  Here's the translation table for your board:                                                           
+   
+  ┌───────────────┬───────────────┬────────────┐                                                         
+  │ Pro Micro Pin │ nRF52840 GPIO │ Silk Label │                                           
+  ├───────────────┼───────────────┼────────────┤                                                         
+  │ D0            │ P0.08         │ 008        │                                           
+  ├───────────────┼───────────────┼────────────┤
+  │ D1            │ P0.06         │ 006        │                                                         
+  ├───────────────┼───────────────┼────────────┤
+  │ D2            │ P0.17         │ 017        │                                                         
+  ├───────────────┼───────────────┼────────────┤                                                         
+  │ D3            │ P0.20         │ 020        │
+  ├───────────────┼───────────────┼────────────┤                                                         
+  │ D4            │ P0.22         │ 022        │                                           
+  ├───────────────┼───────────────┼────────────┤
+  │ D5            │ P0.24         │ 024        │
+  ├───────────────┼───────────────┼────────────┤
+  │ D6            │ P1.00         │ 100        │
+  ├───────────────┼───────────────┼────────────┤                                                         
+  │ D7            │ P0.11         │ 011        │
+  ├───────────────┼───────────────┼────────────┤                                                         
+  │ D8            │ P1.04         │ 104        │                                           
+  ├───────────────┼───────────────┼────────────┤
+  │ D9            │ P1.06         │ 106        │
+  ├───────────────┼───────────────┼────────────┤                                                         
+  │ D10           │ P0.09         │ 009        │
+  ├───────────────┼───────────────┼────────────┤                                                         
+  │ D14           │ P1.11         │ 111        │                                           
+  ├───────────────┼───────────────┼────────────┤
+  │ D15           │ P1.13         │ 113        │
+  ├───────────────┼───────────────┼────────────┤                                                         
+  │ D16           │ P0.10         │ 010        │
+  ├───────────────┼───────────────┼────────────┤                                                         
+  │ D18           │ P1.15         │ 115        │                                           
+  ├───────────────┼───────────────┼────────────┤
+  │ D19           │ P0.02         │ 002        │
+  ├───────────────┼───────────────┼────────────┤                                                         
+  │ D20           │ P0.29         │ 029        │
+  ├───────────────┼───────────────┼────────────┤                                                         
+  │ D21           │ P0.31         │ 031        │                                           
+  └───────────────┴───────────────┴────────────┘
+
+  Two pins are reserved and you can't use for keys:                                                      
+  - D2 (P0.17) — I2C SDA (for your screen)
+  - D3 (P0.20) — I2C SCL (for your screen)                                                               
+                                                                                           
+  So you have 16 usable GPIO pins. You need:                                                             
+  - 2 for rows                                                                                           
+  - 5 for columns                                                                                        
+  - 2 for encoder (A and B signals)                                                                      
+  - = 9 pins total, plenty of room                                                                       
+                                                                                           
+  Before I walk you through writing the overlay — do you want to pick which pins go where, or do you want
+   me to suggest an assignment and explain why?                                                          
+                                                                                                         
+❯ lets talk about it make a suggestion and tell me how all this works                                    
+                                                                                           
+● Alright, here's how the matrix works and then my pin suggestion.                                       
+                                                                                            
+  How a key matrix works                                                                                 
+                                                                                                         
+  You have 9 keys but you don't wire each one to its own pin — that would eat 9 pins just for keys.      
+  Instead, you arrange them in a grid of rows and columns. Your grid is 2 rows x 5 columns = 10 positions
+   (9 keys + 1 encoder click).                                                                           
+                                                                                            
+  Each key switch sits at an intersection of one row wire and one column wire. When you press a key, it  
+  connects that row to that column. The firmware scans by:
+                                                                                                         
+  1. Send power out on column 0                                                                          
+  2. Check each row — if row 0 reads high, the key at (row 0, col 0) is pressed
+  3. Turn off column 0, send power on column 1                                                           
+  4. Check each row again                                                                                
+  5. Repeat for all columns                                                                              
+                                                                                                         
+  This happens thousands of times per second, so it feels instant.                                       
+                                               
+  Why diodes?                                                                                            
+                                                                                            
+  Without diodes, pressing multiple keys at once can create phantom keypresses. Current can flow         
+  backwards through one switch and trick the firmware into thinking a different key is pressed. The diode
+   on each key acts as a one-way valve — current can only flow in one direction (column → row in our     
+  case, called col2row).                                                                    
+                                               
+  This matters for your wiring: each diode's anode (the side without the line) connects to the column    
+  wire, and the cathode (the side with the line/band) connects to the row wire.
+                                                                                                         
+  Pin suggestion                                                                                         
+                                               
+  I'd group them by physical location on the board to keep your wiring clean:                            
+                                                                                            
+  Rows (left side of board, near the top):                                                               
+  - Row 0: D4 (P0.22 / silk 022)                                                            
+  - Row 1: D5 (P0.24 / silk 024)                                                                         
+                                                                                            
+  Columns (right side of board):                                                                         
+  - Col 0: D21 (P0.31 / silk 031)                                                           
+  - Col 1: D20 (P0.29 / silk 029)                                                                        
+  - Col 2: D19 (P0.02 / silk 002)
+  - Col 3: D18 (P1.15 / silk 115)                                                                        
+  - Col 4: D15 (P1.13 / silk 113)                                                           
+                                                                                                         
+  Encoder (remaining pins nearby):
+  - A pin: D14 (P1.11 / silk 111)                                                                        
+  - B pin: D16 (P0.10 / silk 010)                                                                        
+                                               
+  Screen: automatically uses D2/D3 (the I2C bus), no choice needed there.                                
+                                                                                                         
+  Why these pins?                              
+                                                                                                         
+  - Rows on the left side, columns on the right side — keeps wires from crossing over each other as much 
+  - Encoder pins are near the bottom of the right side, close to where the encoder physically sits on
+  your board                                                                                             
+  - D0/D1 are left free — those are the UART pins (serial), good to keep available for debugging if
+  something goes wrong                                                                                   
+  - D2/D3 are reserved for the screen's I2C, non-negotiable                                 
+                                                                                                         
+  Your layout mapped out                                                                    
+                                                                                                         
+           Col0(D21) Col1(D20) Col2(D19) Col3(D18) Col4(D15)                                
+  Row0(D4):  key0      key1      key2      key3      key4                                                
+  Row1(D5):  key5      key6      key7      key8      [encoder]                                           
+                                                                                                         
+  The encoder's click/push button goes in the matrix at row 1, col 4 — wired like a normal key with a    
+  diode. The encoder's rotation (A/B pins) is separate, handled outside the matrix entirely.             
+                                                                                                         
+  Does this make sense? Any questions before we start writing the overlay?    
+
+##link to the board on ali express
+https://www.aliexpress.us/item/3256808840197195.html?spm=a2g0o.productlist.seoads.1.26e655673z39L9&p4p_pvid=202604251835555569252174702080002018783_1&gatewayAdapt=glo2usa4itemAdapt
+
